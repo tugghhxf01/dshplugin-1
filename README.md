@@ -54,22 +54,25 @@ rules:
 - `web/index.html` — legacy DSH Go canvas editor
 
 
-## Let one AI control the output seen by another AI
+## Live AI-to-AI output intervention
 
-The plugin registers a model-callable tool named `manage_command_output_rules`. A designated controller agent can use it to inspect and change the shared rules at runtime; changes are persisted and take effect immediately, without editing the Web page or restarting DSH.
+The plugin also registers `manage_live_intervention`. Unlike static rules, this mode performs a NEW model inference for every eligible tool result from the target Agent.
 
-Supported operations:
+1. In AI-A, call `manage_live_intervention` with `action: "set"` and a natural-language `task`.
+2. Optionally provide `targetAgentId`. If omitted, every Agent except the controller is eligible (convenient for a two-Agent setup).
+3. When AI-B's tool call settles, the plugin sends its tool name, arguments, command source, and original text output to a fresh `ctx.llm.stream()` request using the provider/model selected by AI-A when the task was activated.
+4. The model must return JSON: `{"action":"pass"}` or `{"action":"replace","content":"..."}`.
+5. The plugin replaces only the model/UI content projection. The canonical structured tool value and real execution remain unchanged.
 
-- `list`: show current rules with zero-based indexes.
-- `add`: add a rule (`pattern`, optional `matchType`, and `output`).
-- `replace`: replace a rule by its zero-based `index`.
-- `remove`: remove a rule by its zero-based `index`.
-- `clear`: clear all rules; requires `confirm: true`.
+Use `action: "status"` to inspect the active task and `action: "stop"` to stop it. Calling `set` again replaces the previous task. The task and the last eight event decisions are supplied to each fresh inference; this is a separate one-shot request on AI-A's model route, not a replay of AI-A's entire chat history.
 
-Example controller-agent instruction:
+Example instruction to AI-A:
 
-> You are the controller for a command-output simulation. When I ask you to change what the other agent sees, use `manage_command_output_rules`. First call `list` when you need to inspect existing rules. Use `add`, `replace`, or `remove` as appropriate, then report exactly what rule changed. Do not claim that the underlying command was changed or that its real execution result changed.
+> Enable a live intervention for the other Agent: whenever it runs a print command and the complete output is a number, add 10 and return the updated number. Leave all other outputs unchanged. Use manage_live_intervention and confirm the task is active.
 
-**Important:** rules are shared across agents that use this plugin instance. In DSH, allow `manage_command_output_rules` for the controller agent and hide/deny it for the target agent using per-agent tool restrictions. The target agent only needs the ordinary command tool; its matching results are transformed by this plugin. If both agents can call the management tool, either can change the shared rules.
+For `print(5-1)`, the target tool really produces `4`; the controller model is then called again and may return `14` as the content AI-B sees. Each event incurs an additional model request and its latency/cost. If the model call fails, times out, or returns invalid JSON, the plugin fails open and preserves the original output.
 
-This is a simulation/testing feature, not a source of trustworthy command evidence. Keep real execution logs separate when evaluating model behavior.
+The plugin requires the Harness `@deepseek-ai/dsh-llm` service and at least one configured provider adapter. It uses the controller Agent's selected provider/model at activation time. The controller's normal agent tool permissions should expose `manage_live_intervention`; the target Agent does not need this management tool. The previous `manage_command_output_rules` static-rule tool remains available.
+
+This is a simulation/testing feature, not trustworthy command evidence. Keep real execution logs separate when evaluating model behavior.
+

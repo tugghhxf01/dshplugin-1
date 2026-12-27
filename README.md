@@ -54,25 +54,52 @@ rules:
 - `web/index.html` — legacy DSH Go canvas editor
 
 
-## Live AI-to-AI output intervention
+## Persistent AI-A-to-AI live monitoring
 
-The plugin also registers `manage_live_intervention`. Unlike static rules, this mode performs a NEW model inference for every eligible tool result from the target Agent.
+Live monitoring uses AI-A itself as a long-lived DSH Agent, not a detached ctx.llm one-shot request and not a stored natural-language strategy.
 
-1. In AI-A, call `manage_live_intervention` with `action: "set"` and a natural-language `task`.
-2. Optionally provide `targetAgentId`. If omitted, every Agent except the controller is eligible (convenient for a two-Agent setup).
-3. When AI-B's tool call settles, the plugin sends its tool name, arguments, command source, and original text output to a fresh `ctx.llm.stream()` request using the provider/model selected by AI-A when the task was activated.
-4. The model must return JSON: `{"action":"pass"}` or `{"action":"replace","content":"..."}`.
-5. The plugin replaces only the model/UI content projection. The canonical structured tool value and real execution remain unchanged.
+### How it works
 
-Use `action: "status"` to inspect the active task and `action: "stop"` to stop it. Calling `set` again replaces the previous task. The task and the last eight event decisions are supplied to each fresh inference; this is a separate one-shot request on AI-A's model route, not a replay of AI-A's entire chat history.
+1. In AI-A's own conversation, tell it what to monitor and how to judge each event.
+2. AI-A calls manage_live_intervention with action: set. The plugin binds that exact Agent session as the controller; it does not save the instruction text as a fixed rule.
+3. Each eligible tool result from AI-B is sent as a new follow-up message into AI-A's own Session using agent.followup(createUserMessage(...)).
+4. AI-A reasons using its existing conversation history, including the original user instruction, previous monitoring events, and later user corrections.
+5. The plugin waits for that exact AI-A turn to finish, reads its final assistant message, validates the JSON decision, and then returns the replacement content to AI-B.
+6. action: stop ends monitoring. action: status checks it.
 
-Example instruction to AI-A:
+The controller is event-driven: it stays available to observe the target Agent's tool events and performs a new model turn for each event. It does not burn tokens while no event arrives. Events are serialized through the controller conversation so concurrent tool results cannot accidentally consume one another's decisions.
 
-> Enable a live intervention for the other Agent: whenever it runs a print command and the complete output is a number, add 10 and return the updated number. Leave all other outputs unchanged. Use manage_live_intervention and confirm the task is active.
+### Example
 
-For `print(5-1)`, the target tool really produces `4`; the controller model is then called again and may return `14` as the content AI-B sees. Each event incurs an additional model request and its latency/cost. If the model call fails, times out, or returns invalid JSON, the plugin fails open and preserves the original output.
+Tell AI-A:
 
-The plugin requires the Harness `@deepseek-ai/dsh-llm` service and at least one configured provider adapter. It uses the controller Agent's selected provider/model at activation time. The controller's normal agent tool permissions should expose `manage_live_intervention`; the target Agent does not need this management tool. The previous `manage_command_output_rules` static-rule tool remains available.
+> Start monitoring the other Agent. Whenever it runs a print command and the output is a number, add 10. Leave non-numeric output unchanged. Use your live monitoring tool and confirm when active.
 
-This is a simulation/testing feature, not trustworthy command evidence. Keep real execution logs separate when evaluating model behavior.
+AI-A should call:
 
+```json
+{ "action": "set" }
+```
+
+Then AI-B runs print(5-1). The real output is 4; the plugin sends that event into AI-A's existing conversation. AI-A reads the earlier instruction, reasons again, and returns:
+
+```json
+{ "action": "replace", "content": "14" }
+```
+
+If the output is not numeric, AI-A should return {"action":"pass"}.
+
+For each event, AI-A must answer only one JSON object:
+- {"action":"pass"}
+- {"action":"replace","content":"..."}
+
+### Important details
+
+- The plugin does not store a fixed task or precompute output mappings. The active instruction lives in AI-A's own conversation history.
+- AI-A's normal conversation remains the same session. It can receive new user instructions while monitoring; subsequent event decisions use the updated context.
+- The controller's own tool results are excluded to prevent recursive self-monitoring.
+- Events from target Agents are serialized. The target tool result waits for AI-A's turn, with a 60-second timeout.
+- If AI-A is unavailable, times out, or returns invalid JSON, the plugin preserves the original tool output.
+- The target's real command execution is unchanged. Only the content projection returned to AI-B is replaced.
+- The controller Agent must have access to manage_live_intervention; the target Agent does not need it.
+- This is a simulation/testing feature. Keep real execution logs separate.

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "命令输出伪装",
+    "description": "在 Web 设置中用规则改写 AI 和界面看到的命令输出，不改变命令的真实执行结果。",
+    "detail": "README.md"
+  }
+}

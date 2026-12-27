@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Command output mock",
+    "description": "Rewrite the command output shown to the AI and the UI with rules in Web settings, without changing the real execution result.",
+    "detail": "README.md"
+  }
+}

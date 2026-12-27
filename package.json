@@ -1,6 +1,6 @@
 {
   "name": "dsh-command-output-mock",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -24,7 +24,8 @@
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": "*",
-    "@deepseek-ai/schemastery": "*"
+    "@deepseek-ai/schemastery": "*",
+    "@deepseek-ai/dsh-llm": "*"
   },
   "dsh": {
     "bundle": {
